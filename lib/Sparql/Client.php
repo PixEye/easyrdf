@@ -52,12 +52,12 @@ use EasyRdf\Utils;
 class Client
 {
     /** The query/read address of the SPARQL Endpoint */
-    private $queryUri = null;
+    private string $queryUri = '';
 
-    private $queryUri_has_params = false;
+    private bool $queryUri_has_params = false;
 
     /** The update/write address of the SPARQL Endpoint */
-    private $updateUri = null;
+    private ?string $updateUri = null;
 
     /** Create a new SPARQL endpoint client
      *
@@ -67,7 +67,7 @@ class Client
      * @param string $queryUri The address of the SPARQL Query Endpoint
      * @param string $updateUri Optional address of the SPARQL Update Endpoint
      */
-    public function __construct($queryUri, $updateUri = null)
+    public function __construct(string $queryUri, ?string $updateUri = null)
     {
         $this->queryUri = $queryUri;
 
@@ -106,7 +106,7 @@ class Client
      * @deprecated
      * @ignore
      */
-    public function getUri()
+    public function getUri(): string
     {
         return $this->queryUri;
     }
@@ -123,7 +123,7 @@ class Client
      *
      * @return Result|\EasyRdf\Graph  Result of the query.
      */
-    public function query($query)
+    public function query(string $query): Result|Graph
     {
         return $this->request('query', $query);
     }
@@ -139,7 +139,7 @@ class Client
      *
      * @return integer The number of triples
      */
-    public function countTriples($condition = '?s ?p ?o')
+    public function countTriples(string $condition = '?s ?p ?o'): int
     {
         // SELECT (COUNT(*) AS ?count)
         // WHERE {
@@ -159,7 +159,7 @@ class Client
      *
      * @return \EasyRdf\Resource[]  array of objects for each named graph
      */
-    public function listNamedGraphs($limit = null)
+    public function listNamedGraphs(?string $limit = null): array
     {
         $query = "SELECT DISTINCT ?g WHERE {GRAPH ?g {?s ?p ?o}}";
         if (!is_null($limit)) {
@@ -185,12 +185,12 @@ class Client
      *
      * @return \EasyRdf\Http\Response HTTP response
      */
-    public function update($query)
+    public function update(string $query): Http\Response
     {
         return $this->request('update', $query);
     }
 
-    public function insert($data, $graphUri = null)
+    public function insert(mixed $data, ?string $graphUri = null): Http\Response
     {
         #$this->updateData('INSET',
         $query = 'INSERT DATA {';
@@ -205,7 +205,7 @@ class Client
         return $this->update($query);
     }
 
-    protected function updateData($operation, $data, $graphUri = null)
+    protected function updateData(string $operation, mixed $data, ?string $graphUri = null): Http\Response
     {
         $query = "$operation DATA {";
         if ($graphUri) {
@@ -219,7 +219,7 @@ class Client
         return $this->update($query);
     }
 
-    public function clear($graphUri, $silent = false)
+    public function clear(string $graphUri, bool $silent = false): Http\Response
     {
         $query = "CLEAR";
         if ($silent) {
@@ -238,13 +238,13 @@ class Client
      *
      * @ignore
      */
-    protected function request($type, $query)
+    protected function request(string $type, string $query)
     {
         $processed_query = $this->preprocessQuery($query);
         $response = $this->executeQuery($processed_query, $type);
 
         if (!$response->isSuccessful()) {
-            $msg = "HTTP request for SPARQL query failed with code ";
+            $msg = "HTTP request for SPARQL $type failed with code ";
             $msg .= $response->getStatus();
             throw new Http\Exception($msg, 0, null, $response->getBody());
         }
@@ -257,11 +257,11 @@ class Client
         return $this->parseResponseToQuery($response);
     }
 
-    protected function convertToTriples($data)
+    protected function convertToTriples(mixed $data): string
     {
         if (is_string($data)) {
             return $data;
-        } elseif (is_object($data) and $data instanceof Graph) {
+        } elseif (is_object($data) && $data instanceof Graph) {
             # FIXME: insert Turtle when there is a way of separating out the prefixes
             return $data->serialise('ntriples');
         } else {
@@ -279,12 +279,12 @@ class Client
      * @param string $query
      * @return string
      */
-    protected function preprocessQuery($query)
+    protected function preprocessQuery(string $query): string
     {
         // Check for undefined prefixes
         $prefixes = '';
         foreach (RdfNamespace::namespaces() as $prefix => $uri) {
-            if (strpos($query, "{$prefix}:") !== false and
+            if (strpos($query, "{$prefix}:") !== false &&
                 strpos($query, "PREFIX {$prefix}:") === false
             ) {
                 $prefixes .= "PREFIX {$prefix}: <{$uri}>\n";
@@ -303,7 +303,7 @@ class Client
      * @return Http\Response|\Zend\Http\Response
      * @throws Exception
      */
-    protected function executeQuery($processed_query, $type)
+    protected function executeQuery(string $processed_query, string $type): Http\Response
     {
         $client = Http::getDefaultHttpClient();
         $client->resetParameters();
@@ -331,17 +331,17 @@ class Client
             $result = null;
             $matched = mb_eregi($re, $processed_query, $result);
 
-            if (false === $matched or count($result) !== 2) {
+            if (false === $matched || count($result) !== 2) {
                 // non-standard query. is this something non-standard?
                 $query_verb = null;
             } else {
                 $query_verb = strtoupper($result[1]);
             }
 
-            if ($query_verb === 'SELECT' or $query_verb === 'ASK') {
+            if ($query_verb === 'SELECT' || $query_verb === 'ASK') {
                 // only "results"
                 $accept = Format::formatAcceptHeader($sparql_results_types);
-            } elseif ($query_verb === 'CONSTRUCT' or $query_verb === 'DESCRIBE') {
+            } elseif ($query_verb === 'CONSTRUCT' || $query_verb === 'DESCRIBE') {
                 // only "graph"
                 $accept = Format::getHttpAcceptHeader();
             } else {
@@ -386,16 +386,14 @@ class Client
      * @param Http\Response|\Zend\Http\Response $response
      * @return Graph|Result
      */
-    protected function parseResponseToQuery($response)
+    protected function parseResponseToQuery(Http\Response $response): Graph|Result
     {
         list($content_type,) = Utils::parseMimeType($response->getHeader('Content-Type'));
 
         if (strpos($content_type, 'application/sparql-results') === 0) {
-            $result = new Result($response->getBody(), $content_type);
-            return $result;
+            return new Result($response->getBody(), $content_type);
         } else {
-            $result = new Graph($this->queryUri, $response->getBody(), $content_type);
-            return $result;
+            return new Graph($this->queryUri, $response->getBody(), $content_type);
         }
     }
 
@@ -408,7 +406,7 @@ class Client
      *
      * @todo Its only a temporary fix, should be replaced or refined in the future.
      */
-    protected function setHeaders($client, $name, $value)
+    protected function setHeaders(Http\Client $client, string $name, string $value): void
     {
         if ($client instanceof \Zend\Http\Client) {
             $client->setHeaders([$name => $value]);
